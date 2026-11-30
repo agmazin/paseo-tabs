@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createContext, runInContext } from "node:vm";
+import { z as requireZod } from "zod";
 import ts from "typescript";
 
 test("Android/iOS contribute is safe with window=global and no DOM or addEventListener", () => {
@@ -23,6 +24,8 @@ test("Android/iOS contribute is safe with window=global and no DOM or addEventLi
       const evaluate = runInContext(`(function(require,module,exports){${source}\n})`, context);
       evaluate((id: string) => {
         if (id === "@getpaseo/plugin/client") return { getPaseoClient: () => { throw new Error("Native must not borrow a web host"); } };
+        if (id === "@getpaseo/plugin") return { defineRpc: (contract: unknown) => contract };
+        if (id === "zod") return { z: requireZod };
         if (id === "react-native") return { Platform: { OS: platform } };
         assert.ok(id.startsWith("."), `Unexpected native runtime dependency: ${id}`);
         return load(resolve(dirname(path), `${id}.ts`));

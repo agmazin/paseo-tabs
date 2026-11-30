@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Скачать документ</title>
+<style>
+:root{color-scheme:light dark;font:16px system-ui}main{max-width:42rem;margin:14vh auto;padding:1.5rem}h1{font-size:1.4rem;overflow-wrap:anywhere}a{display:inline-block;padding:.65rem 1rem;border:1px solid GrayText;border-radius:.5rem;color:CanvasText;text-decoration:none}
+</style>
+<main><h1></h1><a hidden>Скачать файл</a></main>
+<script>
+const target = new URL(location.hash.slice(1));
+if (target.protocol === "file:" && !target.host) {
+  const name = decodeURIComponent(target.pathname.split("/").pop());
+  document.title = name;
+  document.querySelector("h1").textContent = name;
+  const link = document.querySelector("a");
+  link.href = target.href;
+  link.download = name;
+  link.hidden = false;
+}
+</script></html>
