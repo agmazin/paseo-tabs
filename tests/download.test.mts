@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { get } from "node:http";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { downloadPage } from "../server/download.ts";
@@ -11,7 +12,10 @@ test("local download serves only the selected document and preserves its filenam
   const page=await downloadPage(file);
   try {
     assert.equal((await fetch(new URL("/",page.url))).status,404);
-    assert.equal((await fetch(page.url,{headers:{Host:"elsewhere.local"}})).status,403);
+    const status = await new Promise<number | undefined>((resolve,reject) => {
+      get(page.url, {headers:{host:"elsewhere.local"}}, res => { res.resume(); resolve(res.statusCode); }).on("error",reject);
+    });
+    assert.equal(status,403);
     assert.match(await (await fetch(page.url)).text(),/Скачать файл/);
     const blob=await fetch(page.url+"file");
     assert.match(decodeURIComponent(blob.headers.get("content-disposition")!),/Отчёт для команды.pptx$/);
