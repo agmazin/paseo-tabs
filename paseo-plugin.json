@@ -1,8 +1,8 @@
 {
   "id": "paseo-tabs",
   "name": "Вкладки",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "requirements": {
-    "paseo": ">=0.12.0 <0.17.0"
+    "paseo": ">=0.12.0 <0.20.0"
   }
 }
