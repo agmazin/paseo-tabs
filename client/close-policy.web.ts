@@ -6,7 +6,7 @@ declare const document: any;
 export type Choice = "close" | "archive" | "cancel";
 export type LayoutStore = { getState: () => any; subscribe: (callback: (state: any) => void) => () => void; persist?: any };
 export type CloseRequest = { workspaceKey: string; tabId: string; agentId: string; title?: string; isCurrent?: () => boolean };
-const VERSION = "0.4.8";
+const VERSION = "0.6.2";
 const STORAGE = "paseo-tabs.hidden-agents.v1";
 
 function allTabs(root: any): CloseTab[] {
@@ -66,6 +66,7 @@ export function installClosePolicy() {
         overlay.dataset.testid = "paseo-tab-close-root";
         overlay.style.cssText = "position:fixed;inset:0;display:flex;flex-direction:column;pointer-events:none;-webkit-app-region:no-drag";
         document.body.appendChild(overlay);
+        let missingSince = Date.now();
         let fallback = false;
         const focusStyle = document.createElement("style");
         focusStyle.textContent = '[data-testid^="paseo-tab-close-"]:focus{outline:none!important}[data-testid^="paseo-tab-close-"]:focus-visible{outline:2px solid #888!important;outline-offset:1px}';
@@ -76,6 +77,7 @@ export function installClosePolicy() {
           root = undefined;
           overlay.replaceChildren();
           overlay.style.pointerEvents = "auto";
+          overlay.style.zIndex = "2147483647";
           const colors = (() => { try { return ui?.runtime.getTheme().colors ?? {}; } catch { return {}; } })();
           const bg = colors.surface1 ?? "#1f2121", fg = colors.foreground ?? "#e8e8e8", muted = colors.foregroundMuted ?? "#a3a3a3";
           const line = colors.border ?? "rgba(255,255,255,0.08)", ok = colors.accent ?? "#2f7d4f";
@@ -140,7 +142,6 @@ export function installClosePolicy() {
         overlay.appendChild(focusStyle);
         let buttons: any[] = [];
         let firstFocus = true;
-        let missingSince = Date.now();
         const visibleButton = (button: any) => {
           if (!button?.isConnected) return false;
           const bounds = button.getBoundingClientRect();
