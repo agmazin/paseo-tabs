@@ -1,19 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { assertPluginCompatibility } from "@getpaseo/protocol/plugin-requirements";
 import ts from "typescript";
+import { moduleCandidateIds } from "../shared/close.ts";
 
 const manifest = JSON.parse(readFileSync(new URL("../paseo-plugin.json", import.meta.url), "utf8"));
 
-test("manifest admits daemon and Android app 0.13.2 independently of desktop build", () => {
+test("manifest has no upper version ceiling and admits current and future Paseo releases", () => {
+  assert.equal(manifest.requirements.paseo.includes("<"), false, "Upper semver ceiling breaks plugin on Paseo auto-updates");
   for (const runtime of ["daemon", "app"] as const) {
-    for (const version of ["0.12.0", "0.13.2", "0.14.0", "0.16.2", "0.19.1"]) {
+    for (const version of ["0.12.0", "0.13.2", "0.14.0", "0.16.2", "0.19.1", "0.20.2", "0.25.0", "0.99.0", "1.0.0", "2.0.0"]) {
       assert.doesNotThrow(() => assertPluginCompatibility({ ...manifest, version, runtime }));
     }
-    assert.throws(() => assertPluginCompatibility({ ...manifest, requirements: { paseo: ">=0.14.0 <0.14.1" }, version: "0.13.2", runtime }));
-    assert.throws(() => assertPluginCompatibility({ ...manifest, version: "0.20.0", runtime }));
+    assert.throws(() => assertPluginCompatibility({ ...manifest, version: "0.11.9", runtime }));
   }
 });
 
@@ -59,4 +61,17 @@ test("exact desktop entry with cache key admits host exports and validates their
     assert.equal(resolveUi(`paseo://app${bundle}${suffix}`, id => modules[id]).Button, component);
   }
   assert.throws(() => resolveUi(`paseo://app${bundle}`, () => ({})), /Unsupported Paseo UI module contract/);
+});
+
+const installedWebDir = "/Applications/Paseo.app/Contents/Resources/app-dist/_expo/static/js/web";
+test("installed Paseo.app web bundle satisfies layout store discovery and tab DOM markers", { skip: !existsSync(installedWebDir) }, () => {
+  const files = readdirSync(installedWebDir).filter(name => /^index-[0-9a-f]+\.js$/.test(name));
+  assert.ok(files.length > 0, "Expected entry bundle in installed Paseo.app");
+  const contents = files.map(name => readFileSync(join(installedWebDir, name), "utf8"));
+  const candidateIds = contents.flatMap(moduleCandidateIds);
+  assert.ok(candidateIds.length > 0, "Expected layout store module candidate in installed Paseo.app");
+  const combined = contents.join("\n");
+  for (const marker of ["workspace-tab-", "workspace-agent-close-", "workspace-tabs-row", "workspace-tabs-scroll"]) {
+    assert.ok(combined.includes(marker), `Expected marker ${marker} in installed Paseo.app`);
+  }
 });
