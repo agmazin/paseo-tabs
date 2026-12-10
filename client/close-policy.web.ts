@@ -5,8 +5,8 @@ declare const document: any;
 
 export type Choice = "close" | "archive" | "cancel";
 export type LayoutStore = { getState: () => any; subscribe: (callback: (state: any) => void) => () => void; persist?: any };
-export type CloseRequest = { workspaceKey: string; tabId: string; agentId: string; title?: string; isCurrent?: () => boolean };
-const VERSION = "0.6.2";
+export type CloseRequest = { workspaceKey: string; tabId: string; agentId: string; title?: string; canHide?: boolean; isCurrent?: () => boolean };
+const VERSION = "0.7.0";
 const STORAGE = "paseo-tabs.hidden-agents.v1";
 
 function allTabs(root: any): CloseTab[] {
@@ -24,27 +24,34 @@ export function installClosePolicy() {
   let stopStore: (() => void) | undefined;
   let cancelPending: (() => void) | undefined;
   let pending = false;
-  const focus = () => {
+  const focus = (workspaceKey?: string) => {
     const layouts = store?.getState().layoutByWorkspace ?? {};
-    return window.location.pathname + JSON.stringify(Object.entries(layouts).map(([key, value]: [string, any]) =>
+    const entries = workspaceKey
+      ? (layouts[workspaceKey] ? [[workspaceKey, layouts[workspaceKey]] as [string, any]] : [])
+      : Object.entries(layouts);
+    return window.location.pathname + JSON.stringify(entries.map(([key, value]: [string, any]) =>
       [key, value.focusedPaneId, allPanes(value.root).map(pane => [pane.id, pane.focusedTabId])]));
   };
-  const contains = (request: CloseRequest) => !store || [...allTabs(store.getState().layoutByWorkspace[request.workspaceKey]?.root), ...(store.getState().sheetsByWorkspace?.[request.workspaceKey] ?? []).map((sheet: any) => sheet.tab)]
+  const contains = (request: CloseRequest) => !store || request.canHide === false || [...allTabs(store.getState().layoutByWorkspace[request.workspaceKey]?.root), ...(store.getState().sheetsByWorkspace?.[request.workspaceKey] ?? []).map((sheet: any) => sheet.tab)]
     .some(tab => tab.tabId === request.tabId && tab.target.agentId === request.agentId);
   const choose = async (request: CloseRequest): Promise<Choice> => {
     if (pending || !request.workspaceKey || !request.tabId || !request.agentId || !contains(request) || request.isCurrent?.() === false) {
       console.warn("[paseo-tabs] close cancelled before dialog", { pending, contains: contains(request), current: request.isCurrent?.(), request: { key: request.workspaceKey, tab: request.tabId } });
       return "cancel";
     }
-    // Another Paseo build has no known modal: the tab closes as before the choice existed, the chat stays in Dialogs.
+    const canHide = request.canHide !== false;
     let ui: ReturnType<typeof hostCloseUi> | null = null;
-    try {
-      ui = hostCloseUi();
-    } catch (error) {
-      console.warn("[paseo-tabs] Host close dialog unavailable on this Paseo build; own dialog", error);
+    if (canHide) {
+      try {
+        ui = hostCloseUi();
+      } catch (error: any) {
+        if (!String(error?.message ?? "").includes("Unsupported Paseo desktop UI build"))
+          console.warn("[paseo-tabs] Host close dialog unavailable on this Paseo build; own dialog", error);
+      }
     }
     pending = true;
-    const signature = focus();
+    const currentFocus = () => focus(request.workspaceKey);
+    const signature = currentFocus();
     let overlay: any;
     let root: any;
     let timer: any;
@@ -59,7 +66,7 @@ export function installClosePolicy() {
           if (settled) return;
           if (choice === "cancel" && why) console.warn(`[paseo-tabs] close dialog cancelled: ${why}`);
           settled = true;
-          resolve(choice !== "cancel" && (!actionable() || focus() !== signature || !contains(request) || request.isCurrent?.() === false) ? "cancel" : choice);
+          resolve(choice !== "cancel" && (!actionable() || currentFocus() !== signature || !contains(request) || request.isCurrent?.() === false) ? "cancel" : choice);
         };
         cancelPending = () => finish("cancel");
         overlay = document.createElement("div");
@@ -70,6 +77,15 @@ export function installClosePolicy() {
         let fallback = false;
         const focusStyle = document.createElement("style");
         focusStyle.textContent = '[data-testid^="paseo-tab-close-"]:focus{outline:none!important}[data-testid^="paseo-tab-close-"]:focus-visible{outline:2px solid #888!important;outline-offset:1px}';
+        const inferLightTheme = () => {
+          try {
+            const sample = document.querySelector?.('[data-testid="workspace-tabs-row"]') ?? document.body;
+            const raw = sample ? String(window.getComputedStyle?.(sample)?.backgroundColor ?? "") : "";
+            const match = raw.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+            if (!match) return false;
+            return 0.299 * Number(match[1]) + 0.587 * Number(match[2]) + 0.114 * Number(match[3]) > 140;
+          } catch { return false; }
+        };
         // Own dialog: same title, text, buttons and test ids as the host one, so the checks below stay the same.
         const showFallback = () => {
           fallback = true;
@@ -79,8 +95,12 @@ export function installClosePolicy() {
           overlay.style.pointerEvents = "auto";
           overlay.style.zIndex = "2147483647";
           const colors = (() => { try { return ui?.runtime.getTheme().colors ?? {}; } catch { return {}; } })();
-          const bg = colors.surface1 ?? "#1f2121", fg = colors.foreground ?? "#e8e8e8", muted = colors.foregroundMuted ?? "#a3a3a3";
-          const line = colors.border ?? "rgba(255,255,255,0.08)", ok = colors.accent ?? "#2f7d4f";
+          const light = !colors.surface1 && inferLightTheme();
+          const bg = colors.surface1 ?? (light ? "#ffffff" : "#1f2121");
+          const fg = colors.foreground ?? (light ? "#18181b" : "#e8e8e8");
+          const muted = colors.foregroundMuted ?? (light ? "#52525b" : "#a3a3a3");
+          const line = colors.border ?? (light ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.08)");
+          const ok = colors.accent ?? "#2f7d4f";
           const el = (tag: string, css: string, text?: string) => { const node = document.createElement(tag); node.style.cssText = css; if (text) node.textContent = text; return node; };
           const shade = el("div", "position:absolute;inset:0;background:rgba(0,0,0,0.45)");
           shade.onclick = () => finish("cancel");
@@ -97,7 +117,9 @@ export function installClosePolicy() {
           head.append(x);
           const body = el("div", "padding:20px;display:flex;flex-direction:column;gap:16px");
           body.append(el("div", "font-size:14px", request.title || "Чат"));
-          body.append(el("div", `font-size:14px;line-height:22px;color:${muted}`, "После закрытия вкладки чат останется в Диалогах. Архивирование остановит чат и уберёт его в архив."));
+          body.append(el("div", `font-size:14px;line-height:22px;color:${muted}`, canHide
+            ? "После закрытия вкладки чат останется в Диалогах. Архивирование остановит чат и уберёт его в архив."
+            : "Скрытие вкладки без архивации недоступно в этой сборке Paseo. Можно отменить действие или убрать чат в архив."));
           const row = el("div", "display:flex;gap:8px");
           const button = (testid: string, label: string, css: string, choice: Choice) => {
             const node = el("button", `all:unset;cursor:pointer;flex:1;text-align:center;font-size:13px;font-weight:500;padding:8px 12px;border-radius:8px;${css}`, label);
@@ -105,7 +127,8 @@ export function installClosePolicy() {
             node.onclick = () => finish(choice);
             return node;
           };
-          row.append(button("paseo-tab-close-close", "Закрыть", `background:${ok};color:${colors.accentForeground ?? "#fff"}`, "close"));
+          if (canHide) row.append(button("paseo-tab-close-close", "Закрыть", `background:${ok};color:${colors.accentForeground ?? "#fff"}`, "close"));
+          else row.append(button("paseo-tab-close-close", "Оставить вкладку", `border:1px solid ${line};color:${fg}`, "cancel"));
           row.append(button("paseo-tab-close-archive", "Архивировать", "background:#f97316;color:#18181b", "archive"));
           body.append(row);
           panel.append(head, body);
@@ -146,13 +169,13 @@ export function installClosePolicy() {
           if (!button?.isConnected) return false;
           const bounds = button.getBoundingClientRect();
           if (bounds.width <= 0 || bounds.height <= 0) return false;
-          const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-          if (!hit || !button.contains(hit)) return false;
           for (let node = button; node; node = node.parentElement) {
             const style = window.getComputedStyle(node);
             if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
           }
-          return true;
+          if (fallback) return true;
+          const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+          return !!hit && button.contains(hit);
         };
         const syncControls = () => {
           const surface = document.querySelector('[data-testid="paseo-tab-close-surface"], [data-testid="paseo-tab-close-dialog"]');
@@ -205,8 +228,8 @@ export function installClosePolicy() {
         window.addEventListener("keydown", key, true);
         syncControls();
         timer = window.setInterval(() => {
-          if (focus() !== signature || !contains(request) || request.isCurrent?.() === false || !overlay.isConnected) {
-            finish("cancel", `context changed focus=${focus() === signature} contains=${contains(request)} current=${request.isCurrent?.()} overlay=${overlay.isConnected}`);
+          if (currentFocus() !== signature || !contains(request) || request.isCurrent?.() === false || !overlay.isConnected) {
+            finish("cancel", `context changed focus=${currentFocus() === signature} contains=${contains(request)} current=${request.isCurrent?.()} overlay=${overlay.isConnected}`);
             return;
           }
           syncControls();

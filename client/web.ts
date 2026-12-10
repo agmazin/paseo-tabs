@@ -34,7 +34,7 @@ declare const performance: { now(): number };
 
 const ROW = '[data-testid="workspace-tabs-row"]';
 const SCROLL = '[data-testid="workspace-tabs-scroll"]';
-const TAB = 'button[data-testid^="workspace-tab-"][aria-selected]';
+const TAB = '[data-testid^="workspace-tab-"][aria-selected]';
 const UI = "data-paseo-tabs-ui";
 // The right panel (Files, Changes, plugin panels) has its own strip: desktop sidebar, native dock, explorer pane.
 const EXPLORER =
