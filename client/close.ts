@@ -7,7 +7,7 @@ declare const window: any;
 declare const document: any;
 declare const fetch: any;
 type Store = { getState: () => any; subscribe: (callback: (state: any) => void) => () => void };
-const VERSION = "0.7.0";
+const VERSION = "0.7.1";
 const hasCurrentNativePolicy = () => !!window.__paseoNativeTabCloseVersion && window.__paseoNativeTabCloseVersion !== "0.4.0";
 const TAB = '[data-testid^="workspace-tab-"][aria-selected]';
 const AGENT_CLOSE = '[data-testid^="workspace-agent-close-"]';
@@ -164,7 +164,10 @@ export async function closeAgentTab(api: any, request: CloseRequest, policy = in
     if (choice === "cancel" || !active()) return false;
     await handle.refresh();
     if (!active()) return false;
-    if (choice === "archive") await handle.archive();
+    if (choice === "archive") {
+      await handle.archive();
+      policy.close(request);
+    }
     else if (choice === "close") policy.close(request);
     return true;
   } catch (error) {

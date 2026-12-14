@@ -6,7 +6,7 @@ declare const document: any;
 export type Choice = "close" | "archive" | "cancel";
 export type LayoutStore = { getState: () => any; subscribe: (callback: (state: any) => void) => () => void; persist?: any };
 export type CloseRequest = { workspaceKey: string; tabId: string; agentId: string; title?: string; canHide?: boolean; isCurrent?: () => boolean };
-const VERSION = "0.7.0";
+const VERSION = "0.7.1";
 const STORAGE = "paseo-tabs.hidden-agents.v1";
 
 function allTabs(root: any): CloseTab[] {
@@ -291,7 +291,39 @@ export function installClosePolicy() {
     }
     state.closeTab(request.workspaceKey, request.tabId);
   };
-  const policy = { version: VERSION, choose, close, attachStore, cancel: () => cancelPending?.(),
+  const closeAgent = (agentId: string, workspaceId?: string | null) => {
+    if (!store || !agentId) return;
+    const prefix = (() => {
+      const raw = /^\/h\/([^/]+)(?:\/|$)/.exec(window.location?.pathname ?? "")?.[1];
+      if (!raw) return null;
+      try { return `${decodeURIComponent(raw)}:`; } catch { return `${raw}:`; }
+    })();
+    const state = store.getState();
+    const tabs: { key: string; tabId: string }[] = [];
+    for (const [key, layout] of Object.entries(state.layoutByWorkspace ?? {}) as [string, any][]) {
+      if (prefix && !key.startsWith(prefix)) continue;
+      for (const tab of allTabs(layout?.root)) {
+        if (tab.target?.kind === "agent" && tab.target.agentId === agentId) tabs.push({ key, tabId: tab.tabId });
+      }
+    }
+    for (const [key, sheets] of Object.entries(state.sheetsByWorkspace ?? {}) as [string, any][]) {
+      if (prefix && !key.startsWith(prefix)) continue;
+      for (const sheet of Array.isArray(sheets) ? sheets : []) {
+        if (sheet?.tab?.target?.kind === "agent" && sheet.tab.target.agentId === agentId) tabs.push({ key, tabId: sheet.tab.tabId });
+      }
+    }
+    const keys = new Set(tabs.map(item => item.key));
+    if (prefix && workspaceId) keys.add(`${prefix}${workspaceId}`);
+    for (const key of keys) {
+      const current = store.getState();
+      current.unpinAgent?.(key, agentId);
+      current.hideAgent(key, agentId);
+    }
+    for (const { key, tabId } of tabs) {
+      store.getState().closeTab(key, tabId);
+    }
+  };
+  const policy = { version: VERSION, choose, close, closeAgent, attachStore, cancel: () => cancelPending?.(),
     dispose: () => { cancelPending?.(); stopStore?.(); }, get store() { return store; } };
   window.__paseoTabClosePolicy = policy;
   document.documentElement.setAttribute("data-paseo-tab-close-policy", VERSION);

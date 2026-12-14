@@ -251,8 +251,19 @@ function watchAgents(paseo: Paseo, source: Map<string, AgentLink>, changed: () =
     }
   };
   const off = paseo.agents.subscribe((update) => {
-    if (update.kind === "upsert") { source.set(update.agent.id, keep(update.agent)); observeCloseAgent(paseo, update.agent); }
-    else { source.delete(update.agentId); observeCloseAgent(paseo, { id: update.agentId }, true); }
+    if (update.kind === "upsert") {
+      const previous = source.get(update.agent.id);
+      source.set(update.agent.id, keep(update.agent));
+      observeCloseAgent(paseo, update.agent);
+      if (previous && !previous.archivedAt && update.agent.archivedAt) {
+        window.__paseoTabClosePolicy?.closeAgent?.(update.agent.id, update.agent.workspaceId);
+      }
+    }
+    else {
+      source.delete(update.agentId);
+      observeCloseAgent(paseo, { id: update.agentId }, true);
+      window.__paseoTabClosePolicy?.closeAgent?.(update.agentId);
+    }
     changed();
   });
   // One owned subscription makes the daemon push agent updates to this client.

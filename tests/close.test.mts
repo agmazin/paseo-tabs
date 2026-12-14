@@ -60,9 +60,47 @@ test("fallback closes archived root/child locally and cancels stale or unknown s
       return "archive";
     } };
     await closeMod.closeAgentTab(api, { workspaceKey: "host:workspace", agentId: "agent", tabId: "tab" }, policy);
-    assert.deepEqual(calls, scenario === "archived" ? ["close", "unsubscribe"] : scenario === "active" ? ["choose", "archive", "unsubscribe"] :
+    assert.deepEqual(calls, scenario === "archived" ? ["close", "unsubscribe"] : scenario === "active" ? ["choose", "archive", "close", "unsubscribe"] :
       scenario === "stale" ? ["choose", "cancel", "unsubscribe"] : ["unsubscribe"]);
   }
+});
+
+test("closePolicy.closeAgent closes tabs across workspaces and sheets when an agent is archived externally", () => {
+  const policySource = ts.transpileModule(readFileSync(new URL("../client/close-policy.web.ts", import.meta.url), "utf8"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const module = { exports: {} as any };
+  const events: string[] = [];
+  const state: any = {
+    hiddenAgentIdsByWorkspace: {},
+    layoutByWorkspace: {
+      "srv_a:wks_1": { root: { kind: "pane", pane: { tabs: [{ tabId: "dialogs-1", target: { kind: "agent", agentId: "a1" } }] } } },
+      "srv_a:wks_2": { root: { kind: "pane", pane: { tabs: [{ tabId: "tab_2", target: { kind: "agent", agentId: "a2" } }] } } },
+      "srv_b:wks_9": { root: { kind: "pane", pane: { tabs: [{ tabId: "tab_9", target: { kind: "agent", agentId: "a1" } }] } } },
+    },
+    sheetsByWorkspace: {
+      "srv_a:wks_1": [{ tab: { tabId: "sheet_1", target: { kind: "agent", agentId: "a1" } } }],
+    },
+    unpinAgent: (k: string, id: string) => events.push(`unpin:${k}:${id}`),
+    hideAgent: (k: string, id: string) => events.push(`hide:${k}:${id}`),
+    closeTab: (k: string, t: string) => events.push(`close:${k}:${t}`),
+  };
+  const store = { getState: () => state, subscribe: () => () => {} };
+  const win: any = { location: { pathname: "/h/srv_a/workspace/wks_1" }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} } };
+  const doc: any = { documentElement: { setAttribute() {} } };
+  runInNewContext(`(function(require,module,exports){${policySource}\n})`, { console, window: win, document: doc })(
+    () => ({}), module, module.exports,
+  );
+  const policy = module.exports.installClosePolicy();
+  policy.attachStore(store);
+  events.length = 0;
+  policy.closeAgent("a1", "wks_1");
+  assert.deepEqual(events, [
+    "unpin:srv_a:wks_1:a1",
+    "hide:srv_a:wks_1:a1",
+    "close:srv_a:wks_1:dialogs-1",
+    "close:srv_a:wks_1:sheet_1",
+  ]);
 });
 
 test("registerOnDispatcher intercepts Paseo 0.20+ ActionRegistry ahead of native archive and passes through non-agent tabs", () => {
